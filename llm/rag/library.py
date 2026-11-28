@@ -169,7 +169,12 @@ def _ends(path, n=40):
     The elided middle is dropped entirely, because the bibliography and the
     store do not always cut at the same character.
     """
-    folder, _, base = path.partition("/")
+    # rpartition, not partition: a file directly under the store root has no
+    # separator, and partition would put the whole filename in folder and leave
+    # base empty, so the two ends being compared would both be empty and the
+    # elision fallback would degrade to an exact name compare. rpartition also
+    # keeps the full path as the folder when the store is nested.
+    folder, _, base = path.rpartition("/")
     base = _norm(base.replace(ELISION, ""))
     return (_norm(folder), base[:n], base[-n:])
 
