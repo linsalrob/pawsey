@@ -70,11 +70,22 @@ class Embedder:
 
 # ---- index -----------------------------------------------------------------
 def build_index(root, embed, batch=32):
+    """Build the database and the vectors, then publish them together.
+
+    The two describe the same passages: vector row i is passage n = i. A
+    rebuild that replaced the database in place and then failed while embedding
+    would leave the new database beside the old vectors, and every dense hit
+    would then resolve to an unrelated passage. So build under temporary names,
+    remove index.json first (that is what callers test to decide whether an
+    index already exists), and only then move both files into place.
+    """
     root = Path(root)
     rows = [json.loads(l) for l in open(root / "passages.jsonl")]
-    db = root / "index.sqlite"
-    db.unlink(missing_ok=True)
-    con = sqlite3.connect(db)
+    db, vectors, meta_path = root / "index.sqlite", root / "vectors.npy", root / "index.json"
+    db_tmp, vec_tmp = root / "index.sqlite.new", root / "vectors.new.npy"
+    db_tmp.unlink(missing_ok=True)
+    vec_tmp.unlink(missing_ok=True)
+    con = sqlite3.connect(db_tmp)
     con.execute("create table passages (n integer primary key, id text unique, pmcid text, doi text, "
                 "year text, license text, title text, section text, text text)")
     con.execute("create virtual table fts using fts5(title, section, text, content='passages', "
@@ -84,16 +95,20 @@ def build_index(root, embed, batch=32):
                       r["section"], r["text"]) for i, r in enumerate(rows)])
     con.execute("insert into fts(rowid, title, section, text) select n, title, section, text from passages")
     con.commit()
+    con.close()
     t0, vecs = time.time(), []
     for i in range(0, len(rows), batch):
         vecs.append(embed([f"{r['title']}\n{r['section']}\n{r['text']}" for r in rows[i:i + batch]]))
         if (i // batch) % 50 == 0:
             print(f"embedded {i + len(vecs[-1])}/{len(rows)}", file=sys.stderr)
     V = np.vstack(vecs)
-    np.save(root / "vectors.npy", V)
+    np.save(vec_tmp, V)
     meta = {"passages": len(rows), "dim": int(V.shape[1]), "embed_s": round(time.time() - t0, 1),
             "built": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
-    (root / "index.json").write_text(json.dumps(meta, indent=1))
+    meta_path.unlink(missing_ok=True)  # no index until both files are in place
+    db_tmp.replace(db)
+    vec_tmp.replace(vectors)
+    meta_path.write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta))
 
 
@@ -119,14 +134,20 @@ class Index:
     def ids(self, rows):
         return [self.con.execute("select id from passages where n = ?", (n,)).fetchone()[0] for n in rows]
 
-    def search(self, q, k=8, pool=50, rrf=60, per_article=3):
-        """Fuse the two rankings with RRF, keeping at most per_article passages
-        per article so a few long articles cannot fill every slot."""
-        dense, sparse = self.rankings(q, pool)
+    @staticmethod
+    def fuse(dense, sparse, rrf=60):
+        """Reciprocal rank fusion: {row number: score} over both rankings."""
         score = {}
         for ranking in (dense, sparse):
             for rank, n in enumerate(ranking):
                 score[n] = score.get(n, 0.0) + 1.0 / (rrf + rank + 1)
+        return score
+
+    def search(self, q, k=8, pool=50, rrf=60, per_article=3):
+        """Fuse the two rankings with RRF, keeping at most per_article passages
+        per article so a few long articles cannot fill every slot."""
+        dense, sparse = self.rankings(q, pool)
+        score = self.fuse(dense, sparse, rrf)
         cols = ["id", "pmcid", "doi", "year", "license", "title", "section", "text"]
         rows, seen = [], {}
         for n in sorted(score, key=score.get, reverse=True):

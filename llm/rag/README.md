@@ -70,7 +70,10 @@ RAG_QUESTIONS=/path/to/questions.jsonl \
 
 The question format is in `eval.py`. Keep real evaluation sets out of this
 public repository. The automatic metrics are:
-- retrieval hit@k for dense, BM25 and fused ranking;
+- retrieval hit@k for dense, BM25 and fused ranking, all measured over the
+  same depth (`--pool`, 50 by default) so the three are comparable;
+- whether the first gold passage reached the `k` passages the answer model was
+  actually shown, which is the fused ranking capped at three per article;
 - whether the answer cites a gold passage;
 - abstention on unanswerable questions;
 - malformed citations.

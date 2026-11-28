@@ -51,7 +51,9 @@ common=(--root "$RAG_ROOT" --embed-url "http://127.0.0.1:$eport/v1" --embed-key-
 chat=(--chat-url "$LLM_CHAT_URL" --chat-model "$LLM_CHAT_MODEL")
 [[ -n ${LLM_CHAT_KEY_FILE:-} ]] && chat+=(--chat-key-file "$LLM_CHAT_KEY_FILE")
 
-if [[ ! -s $RAG_ROOT/vectors.npy || ${RAG_REBUILD:-0} == 1 ]]; then
+# index.json is written last, once both the database and the vectors are in
+# place, so it is the marker of a complete index.
+if [[ ! -s $RAG_ROOT/index.json || ${RAG_REBUILD:-0} == 1 ]]; then
     python3 "$HERE/rag/rag.py" index "${common[@]}"
 fi
 cat "$RAG_ROOT/index.json"

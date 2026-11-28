@@ -13,7 +13,10 @@ model says that the sources do not answer them.
 
 Automatic metrics:
 - retrieval hit@k and reciprocal rank of the first gold passage, for dense,
-  BM25 and fused ranking;
+  BM25 and fused ranking, all measured over the same depth (--pool, 50);
+- rank_context: where the first gold passage sits among the k passages the
+  answer model was actually shown, which is the fused ranking capped at three
+  passages per article;
 - abstention;
 - whether the answer cites a gold passage;
 - citation numbers outside the passage list;
@@ -48,7 +51,8 @@ def main():
     ap.add_argument("--embed-key-file")
     ap.add_argument("--chat-key-file")
     ap.add_argument("--think", action="store_true")
-    ap.add_argument("-k", type=int, default=8)
+    ap.add_argument("-k", type=int, default=8, help="passages given to the answer model")
+    ap.add_argument("--pool", type=int, default=50, help="ranking depth for the retrieval metrics")
     ap.add_argument("--label", default="")
     a = ap.parse_args()
     idx = rag.Index(a.root, rag.Embedder(a.embed_url, rag._key(a.embed_key_file)))
@@ -58,13 +62,20 @@ def main():
     with open(a.out, "w") as f:
         for q in qs:
             gold = set(q.get("gold", []))
-            dense, sparse = idx.rankings(q["question"], 50)
+            dense, sparse = idx.rankings(q["question"], a.pool)
+            # Score the fused ranking over the same depth as the other two, so
+            # that the three columns are comparable. What the answer actually
+            # sees is a shorter, per-article capped slice of it, scored
+            # separately as rank_context.
+            fused = rag.Index.fuse(dense, sparse)
+            fused = sorted(fused, key=fused.get, reverse=True)[:a.pool]
             r = ans(q["question"], a.k)
-            hybrid = [p["id"] for p in r["passages"]]
+            context = [p["id"] for p in r["passages"]]
             rec = {"id": q["id"], "label": a.label, "answerable": q.get("answerable", True),
                    "rank_dense": first_hit(idx.ids(dense), gold) if gold else None,
                    "rank_bm25": first_hit(idx.ids(sparse), gold) if gold else None,
-                   "rank_hybrid": first_hit(hybrid, gold) if gold else None,
+                   "rank_hybrid": first_hit(idx.ids(fused), gold) if gold else None,
+                   "rank_context": first_hit(context, gold) if gold else None,
                    "cites_gold": any(is_gold(c, gold) for c in r["cited"]) if gold else None,
                    **{k: r[k] for k in ("answer", "reasoning", "abstained", "cited", "invalid_citations",
                                         "uncited_sentences", "usage", "search_s", "total_s")},
@@ -73,12 +84,13 @@ def main():
             rows.append(rec)
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             f.flush()
-            print(f"{q['id']}: hybrid_rank={rec['rank_hybrid']} cites_gold={rec['cites_gold']} "
-                  f"abstained={rec['abstained']} {rec['total_s']}s", file=sys.stderr)
-    print(summarise(rows, a.k))
+            print(f"{q['id']}: hybrid_rank={rec['rank_hybrid']} context_rank={rec['rank_context']} "
+                  f"cites_gold={rec['cites_gold']} abstained={rec['abstained']} {rec['total_s']}s",
+                  file=sys.stderr)
+    print(summarise(rows, a.k, a.pool))
 
 
-def summarise(rows, k=8):
+def summarise(rows, k=8, pool=50):
     ans = [r for r in rows if r["answerable"]]
     un = [r for r in rows if not r["answerable"]]
     def hit(key, kk):
@@ -86,10 +98,14 @@ def summarise(rows, k=8):
     def mrr(key):
         return statistics.mean([1 / r[key] if r[key] else 0 for r in ans]) if ans else 0
     lines = [f"answerable={len(ans)} unanswerable={len(un)}",
-             "| ranking | hit@1 | hit@5 | hit@%d | MRR@50 |" % k, "|---|---:|---:|---:|---:|"]
+             f"| ranking | hit@1 | hit@5 | hit@{k} | MRR@{pool} |", "|---|---:|---:|---:|---:|"]
+    # All three are measured over the same depth. rank_context is the position
+    # within the k passages the answer model was given, so it is listed apart.
     for key in ("rank_dense", "rank_bm25", "rank_hybrid"):
         lines.append(f"| {key[5:]} | {hit(key, 1):.2f} | {hit(key, 5):.2f} | {hit(key, k):.2f} | {mrr(key):.2f} |")
     lines += [
+        f"gold passage among the {k} shown to the model "
+        f"{sum(1 for r in ans if r['rank_context'])}/{len(ans)}",
         f"answerable: cites a gold passage {sum(bool(r['cites_gold']) for r in ans)}/{len(ans)}; "
         f"wrongly abstained {sum(r['abstained'] for r in ans)}/{len(ans)}",
         f"unanswerable: abstained {sum(r['abstained'] for r in un)}/{len(un)}",

@@ -154,9 +154,13 @@ def _paragraphs(sec, path):
     for child in sec:
         tag = child.tag
         if tag == "p":
-            # drop nested tables/figures that occasionally sit inside <p>
+            # Drop nested tables/figures that occasionally sit inside <p>.
+            # clear() also drops the element's tail, which is the paragraph
+            # text that follows it, so put the tail back.
             for junk in child.findall(".//table-wrap") + child.findall(".//fig"):
+                tail = junk.tail
                 junk.clear()
+                junk.tail = tail
             t = _text(child)
             if len(t.split()) >= 8:
                 yield " > ".join(here) or "Body", t
