@@ -28,13 +28,28 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rag  # noqa: E402
 
-# Condition A must not imply that sources were supplied, and must not invite
-# the model to invent citations; condition B is rag.py's cited-answer prompt.
-SYSTEM_ALONE = (
-    "You are a careful microbiology research assistant. Answer from your own knowledge. "
-    "You have not been given any source passages, so do not cite passage numbers and do not "
-    "invent references. Distinguish what is established from what is your own speculation, and "
-    "say so when the available information is insufficient to answer.")
+# Both conditions share one task framing. Only the passage paragraph differs.
+#
+# rag.py's own system prompt is deliberately NOT used for condition B here. It
+# tells the model to answer only from the passages and to abstain otherwise,
+# which is right for cited question answering over a corpus that should contain
+# the answer. Used in an experiment like this it is a second treatment: asked
+# to generate a hypothesis about work the corpus predates, the model obeys and
+# abstains, and the comparison then measures prompt strictness rather than the
+# value of retrieval. The passages must be offered as evidence to use, not as
+# the only permitted source.
+SYSTEM_BASE = (
+    "You are a careful microbiology research assistant. Distinguish what is established "
+    "evidence from your own speculation, and say so when the available information is "
+    "insufficient. Do not invent sources, citations, names or numbers.")
+SYSTEM_ALONE = SYSTEM_BASE + (
+    " You have not been given any source passages, so do not cite passage numbers.")
+SYSTEM_RETRIEVAL = SYSTEM_BASE + (
+    " You are given numbered passages from the published literature. Use them wherever they "
+    "are relevant and cite them by number in square brackets, for example [2]. The passages "
+    "may not cover the question: where they do not, say briefly what they do and do not "
+    "support, then answer from your own knowledge, marking clearly which parts the passages "
+    "do not support. Do not refuse to answer merely because the passages are incomplete.")
 
 
 def _chat(url, model, key, system, user, max_tokens, think):
@@ -81,11 +96,9 @@ def main():
     qs = [json.loads(l) for l in open(a.questions) if l.strip()]
     conds = [c.strip() for c in a.conditions.split(",") if c.strip()]
 
-    idx = ans = None
+    idx = None
     if "B" in conds:
         idx = rag.Index(a.root, rag.Embedder(a.embed_url, rag._key(a.embed_key_file)))
-        ans = rag.Answerer(idx, a.chat_url, a.chat_model, chat_key, a.think,
-                           max_tokens=a.max_tokens)
 
     if a.evidence_only:
         # Used to establish, before any answer is generated, whether the corpus
@@ -124,14 +137,23 @@ def main():
                                cited=[], n_passages=0,
                                abstained=bool(rag.ABSTAIN.search(text)))
                 else:
-                    r = ans(q["question"], a.k)
-                    rec.update(answer=r["answer"], reasoning=r.get("reasoning", ""),
-                               usage=r.get("usage", {}), ok=True, cited=r["cited"],
-                               invalid_citations=r["invalid_citations"],
-                               uncited_sentences=r["uncited_sentences"],
-                               n_passages=len(r["passages"]), abstained=r["abstained"],
-                               search_s=round(r.get("search_s", 0), 3))
-                    for i, p in enumerate(r["passages"], 1):
+                    t_s = time.time()
+                    ps = idx.search(q["question"], a.k)
+                    search_s = time.time() - t_s
+                    ctx = "\n\n".join(
+                        f"[{i}] ({p.get('citekey', p.get('pmcid'))}; {p['title']}; "
+                        f"{p['section']})\n{p['text']}" for i, p in enumerate(ps, 1))
+                    text, reasoning, usage = _chat(
+                        a.chat_url, a.chat_model, chat_key, SYSTEM_RETRIEVAL,
+                        f"Passages:\n\n{ctx}\n\n{q['question']}", a.max_tokens, a.think)
+                    cited, invalid, uncited = rag.parse_citations(text, len(ps))
+                    rec.update(answer=text, reasoning=reasoning, usage=usage, ok=True,
+                               cited=[ps[i - 1]["id"] for i in cited],
+                               invalid_citations=invalid, uncited_sentences=uncited,
+                               n_passages=len(ps),
+                               abstained=bool(rag.ABSTAIN.search(text)),
+                               search_s=round(search_s, 3))
+                    for i, p in enumerate(ps, 1):
                         passages.append({"qid": q["qid"], "n": i, "passage_id": p["id"],
                                          "citekey": p.get("citekey", p.get("pmcid")),
                                          "section": p.get("section", ""), "year": p.get("year"),
