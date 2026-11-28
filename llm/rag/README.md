@@ -86,6 +86,48 @@ In a corpus of reviews several articles often support the same answer, so a
 correct answer citing a different article scores as a miss. Read the misses
 before treating the number as an error rate.
 
+## A personal reference library
+
+`library.py` ingests a BibTeX collection with PDF attachments (Paperpile and
+similar), which `corpus.py` does not handle: those are JATS articles, these are
+PDFs with no structure. The library itself never enters this repository.
+
+```bash
+rclone lsf 'Remote:Library/All Papers' --recursive --files-only > store-listing.txt
+python3 llm/rag/library.py match  --bib library.bib --listing store-listing.txt \
+    --out records.jsonl --before 2020
+python3 llm/rag/library.py select --records records.jsonl --n 200 --out pilot.tsv
+LIB_REMOTE='Remote:Library/All Papers' LIB_DIR=$DIR LIB_LIST=$DIR/pilot.tsv \
+    sbatch --account=$PAWSEY_PROJECT --export=ALL llm/rag/stage_library.slurm
+python3 llm/rag/library.py chunk  --records records.jsonl --extracted $DIR/extracted \
+    --out $DIR/passages.jsonl
+```
+
+The result is a `passages.jsonl` the existing `rag.py index` reads unchanged,
+so retrieval, answering and evaluation are the same code as for the open
+corpus. Passages carry a page number, so every citation points at a page.
+
+What the pilot step is for: run it before ingesting everything, because the
+failure modes are collection-specific. On a 200-PDF sample it found repeated
+page headers and publisher download watermarks being retrieved as if they were
+sentences, reference lists arriving as single 1,700-word passages, and 2.5% of
+PDFs with no text layer at all. Those are fixed now, but a different library
+will have its own.
+
+- **Dates come from the bibliography, never from the file.** An upload
+  timestamp says when a PDF was filed, not when the work was published.
+  Entries with no usable year are reported rather than silently included.
+- **Attachment names are matched, not trusted.** Paperpile elides long names
+  with `" ... "` and the elision point in the .bib need not match the store's,
+  so unmatched names are retried on their intact ends. Exact matching alone
+  lost 49 of 2,984 attachments on a real collection.
+- **Duplicates are found by content hash.** The same paper is filed under
+  several names, and two entries may legitimately share one PDF.
+- **Supplements are marked and excluded by default**; their text is mostly
+  table dumps.
+- **Documents with no text layer are reported, not indexed.** They need OCR,
+  which this does not do.
+
 ## Design choices
 
 - **Openly licensed text only.** `select` keeps only articles whose Europe PMC

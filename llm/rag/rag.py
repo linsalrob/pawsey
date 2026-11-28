@@ -23,6 +23,7 @@ import re
 import sqlite3
 import sys
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -58,8 +59,31 @@ class Embedder:
     def __init__(self, url, key=None, model="embed"):
         self.url, self.key, self.model = url.rstrip("/") + "/embeddings", key, model
 
-    def __call__(self, texts):
-        d = _post(self.url, {"input": texts, "model": self.model}, self.key)
+    def __call__(self, texts, _chars=None):
+        """Embed a batch, splitting it if the server will not take it whole.
+
+        A batch is rejected with HTTP 400 when its tokens exceed the server's
+        physical batch. Word count does not predict that: a page of OCR noise
+        or a dense table tokenizes many times heavier than ordinary prose, so a
+        batch that is fine for an article corpus can be too large here. Halve
+        the batch and retry; a single text that still will not fit is truncated
+        rather than dropped, because losing a passage silently would leave a
+        hole in the index that nothing downstream could detect.
+        """
+        body = {"input": [t[:_chars] if _chars else t for t in texts], "model": self.model}
+        try:
+            d = _post(self.url, body, self.key)
+        except urllib.error.HTTPError as e:
+            if e.code != 400:
+                raise
+            if len(texts) > 1:
+                half = len(texts) // 2
+                return np.vstack([self(texts[:half], _chars), self(texts[half:], _chars)])
+            nxt = (_chars or max(len(texts[0]), 1)) // 2
+            if nxt < 200:
+                raise
+            print(f"truncating one passage to {nxt} chars to embed it", file=sys.stderr)
+            return self(texts, nxt)
         v = np.array([x["embedding"] for x in sorted(d["data"], key=lambda x: x["index"])],
                      dtype=np.float32)
         return v / np.linalg.norm(v, axis=1, keepdims=True)
