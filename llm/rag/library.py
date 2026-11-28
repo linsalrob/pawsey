@@ -47,24 +47,102 @@ SUPPLEMENT = re.compile(
 
 
 # ---- bibliography ----------------------------------------------------------
+def _value(text, i):
+    """Read one BibTeX value starting at i; return (value, index after it).
+
+    Values are delimited by braces, by quotes, or by nothing at all (a bare
+    number). Braces nest, so the end of a braced value cannot be found by
+    searching for the next "}": a title like "{DNA}-{DNA} Reassociation" would
+    end it early.
+    """
+    while i < len(text) and text[i].isspace():
+        i += 1
+    if i >= len(text):
+        return "", i
+    if text[i] == "{":
+        depth, j = 0, i
+        while j < len(text):
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[i + 1:j], j + 1
+            j += 1
+        return text[i + 1:], len(text)
+    if text[i] == '"':
+        depth, j = 0, i + 1
+        while j < len(text):
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+            elif text[j] == '"' and depth == 0:
+                return text[i + 1:j], j + 1
+            j += 1
+        return text[i + 1:], len(text)
+    j = i
+    while j < len(text) and text[j] not in ",}":
+        j += 1
+    return text[i:j].strip(), j
+
+
 def parse_bib(path):
-    """Yield one dict per BibTeX entry. Values are unwrapped and whitespace
-    collapsed; multi-valued `file` fields are split on ';'."""
+    """Yield one dict per BibTeX entry.
+
+    The file is scanned by delimiter rather than by line, because the layout is
+    not part of the format: a whole entry may sit on one line, and a value may
+    wrap over several. An earlier line-oriented version silently produced
+    records with no year and no attachments for single-line entries, which then
+    looked merely ineligible rather than unparsed.
+
+    Values are unwrapped and whitespace collapsed; a multi-valued `file` field
+    is split on ';'.
+    """
     text = Path(path).read_text(encoding="utf-8", errors="replace")
-    for chunk in re.split(r"(?m)^@", text)[1:]:
-        head = re.match(r"(\w+)\s*\{\s*([^,\s]+)\s*,", chunk)
+    pos = 0
+    while True:
+        at = text.find("@", pos)
+        if at < 0:
+            return
+        head = re.compile(r"@(\w+)\s*\{\s*([^,\s}]+)\s*,").match(text, at)
         if not head:
+            pos = at + 1
             continue
         rec = {"type": head.group(1).lower(), "key": head.group(2)}
-        body = chunk[head.end():]
-        # A field runs until the next "  name =" at the start of a line, or the
-        # closing brace of the entry. Values may wrap across several lines.
-        for m in re.finditer(r"(?ms)^\s*(\w+)\s*=\s*(.*?)\s*(?=^\s*\w+\s*=|^\})", body):
-            name, raw = m.group(1).lower(), m.group(2).strip().rstrip(",").strip()
-            if len(raw) >= 2 and raw[0] in "\"{" and raw[-1] in "\"}":
-                raw = raw[1:-1]
-            rec[name] = re.sub(r"\s+", " ", raw).strip()
+        i = head.end()
+        while i < len(text):
+            while i < len(text) and (text[i].isspace() or text[i] == ","):
+                i += 1
+            if i >= len(text) or text[i] == "}":
+                i += 1
+                break
+            name = re.compile(r"([\w-]+)\s*=").match(text, i)
+            if not name:
+                # Not a field: skip to the next comma rather than abandoning
+                # the entry, so one oddity cannot cost us its year and files.
+                nxt = text.find(",", i)
+                end = text.find("}", i)
+                if nxt < 0 or (0 <= end < nxt):
+                    i = end + 1 if end >= 0 else len(text)
+                    break
+                i = nxt + 1
+                continue
+            raw, i = _value(text, name.end())
+            # BibTeX concatenates with '#', and Paperpile uses it for dates:
+            # month = "16~" # jul. Stopping at the '#' would silently discard
+            # every later field of the entry, year and file among them.
+            while True:
+                j = i
+                while j < len(text) and text[j].isspace():
+                    j += 1
+                if j >= len(text) or text[j] != "#":
+                    break
+                more, i = _value(text, j + 1)
+                raw += " " + more
+            rec[name.group(1).lower()] = re.sub(r"\s+", " ", raw).strip()
         rec["files"] = [f.strip() for f in rec.get("file", "").split(";") if f.strip()]
+        pos = i
         yield rec
 
 
@@ -238,9 +316,15 @@ def _safe_name(key, limit=250):
     whole key, which preserves uniqueness. The record always carries the full
     key as the identifier.
     """
-    if len(key.encode()) + len(".txt") <= limit:
-        return key
-    return f"{key[:limit - 18]}-{hashlib.sha1(key.encode()).hexdigest()[:12]}"
+    # A key is an identifier, not a path. Most are already safe, but a
+    # DOI-shaped key such as "10.1000/example" carries a separator that would
+    # be read as a directory and raise FileNotFoundError, and other characters
+    # are unsafe on other filesystems. Substituting them could make two keys
+    # collide, so anything substituted also gets a hash of the original.
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", key)
+    if safe != key or len(safe.encode()) + len(".txt") > limit:
+        return f"{safe[:limit - 18]}-{hashlib.sha1(key.encode()).hexdigest()[:12]}"
+    return key
 
 
 def extract(args):
@@ -249,35 +333,44 @@ def extract(args):
     rows = [l.rstrip("\n").split("\t") for l in open(args.list) if l.strip()]
     seen, results = {}, []
     for i, (key, year, rel) in enumerate(rows, 1):
-        pdf = Path(args.pdf_dir) / rel
-        rec = {"key": key, "year": int(year), "path": rel}
-        if not pdf.exists():
-            rec.update(ok=False, error="not staged")
-            results.append(rec)
-            continue
-        data = pdf.read_bytes()
-        rec["sha256"] = hashlib.sha256(data).hexdigest()
-        rec["bytes"] = len(data)
-        # Content identity, not filename: the same paper is filed under several
-        # names, and two entries can legitimately share one PDF.
-        if rec["sha256"] in seen:
-            rec.update(ok=True, duplicate_of=seen[rec["sha256"]])
-            results.append(rec)
-            continue
-        seen[rec["sha256"]] = key
-        r = extract_pdf(pdf)
-        text = r.pop("text", "")
-        rec.update(r)
-        if r["ok"]:
-            rec["text_file"] = _safe_name(key) + ".txt"
-            (out / "text" / rec["text_file"]).write_text(text, encoding="utf-8")
+        try:
+            rec = _extract_one(args, out, seen, key, year, rel)
+        except Exception as e:  # one unreadable document must not lose the run
+            rec = {"key": key, "year": int(year), "path": rel, "ok": False,
+                   "error": f"{type(e).__name__}: {e}"[:300]}
         results.append(rec)
         if i % 25 == 0:
             print(f"{i}/{len(rows)}", file=sys.stderr)
+    # The manifest is written whatever happened, so a run that hit trouble is
+    # still auditable instead of leaving nothing behind.
     with open(out / "extraction.jsonl", "w") as fh:
         for r in results:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
     print(summarise(results))
+
+
+def _extract_one(args, out, seen, key, year, rel):
+    pdf = Path(args.pdf_dir) / rel
+    rec = {"key": key, "year": int(year), "path": rel}
+    if not pdf.exists():
+        rec.update(ok=False, error="not staged")
+        return rec
+    data = pdf.read_bytes()
+    rec["sha256"] = hashlib.sha256(data).hexdigest()
+    rec["bytes"] = len(data)
+    # Content identity, not filename: the same paper is filed under several
+    # names, and two entries can legitimately share one PDF.
+    if rec["sha256"] in seen:
+        rec.update(ok=True, duplicate_of=seen[rec["sha256"]])
+        return rec
+    seen[rec["sha256"]] = key
+    r = extract_pdf(pdf)
+    text = r.pop("text", "")
+    rec.update(r)
+    if r["ok"]:
+        rec["text_file"] = _safe_name(key) + ".txt"
+        (out / "text" / rec["text_file"]).write_text(text, encoding="utf-8")
+    return rec
 
 
 def summarise(results):
@@ -343,29 +436,36 @@ def chunk_text(key, meta, text, target=220, limit=380):
     """Passages with page provenance, so every citation points at a page."""
     pages = strip_running_text(text.split("\f"))
     units = [(i, p) for i, page in enumerate(pages, 1) for p in paragraphs(page)]
-    out, cur, cur_page = [], [], None
+    out, cur, first_page, last_page = [], [], None, None
     def flush():
         if cur:
-            out.append((cur_page, " ".join(cur)))
+            out.append((first_page, last_page, " ".join(cur)))
     for page_no, para in units:
         for piece in _split_long(para, limit):
             n = len(piece.split())
-            if cur_page is None or (cur and len(" ".join(cur).split()) + n > target):
+            if first_page is None or (cur and len(" ".join(cur).split()) + n > target):
                 flush()
-                cur_page, cur = page_no, []
+                first_page, cur = page_no, []
+            # Paragraphs either side of a page break are still merged, because
+            # cutting there would split a sentence that runs over the page. But
+            # the passage then covers two pages and must say so: labelling it
+            # with the first page alone sends a reader to the wrong page for
+            # text that only appears on the second.
+            last_page = page_no
             cur.append(piece)
     flush()
-    for i, (page_no, body) in enumerate(out):
+    for i, (page_no, end_page, body) in enumerate(out):
+        span = f"p. {page_no}" if end_page == page_no else f"pp. {page_no}-{end_page}"
         yield {"id": f"{key}:{i:03d}",
                # rag.py groups and caps passages by "pmcid"; for a personal
                # library the citation key plays that role, so it goes in that
                # field and the real identifiers travel alongside it.
-               "pmcid": key, "citekey": key, "page": page_no,
+               "pmcid": key, "citekey": key, "page": page_no, "last_page": end_page,
                "doi": meta.get("doi", ""), "year": str(meta.get("year") or ""),
                # BibTeX braces protect capitalisation; they are not part of the
                # title and would otherwise be embedded and shown in citations.
                "license": "private", "title": meta.get("title", "").replace("{", "").replace("}", ""),
-               "section": f"p. {page_no}", "text": body}
+               "section": span, "text": body}
 
 
 def _split_long(text, limit):
