@@ -128,6 +128,32 @@ will have its own.
 - **Documents with no text layer are reported, not indexed.** They need OCR,
   which this does not do.
 
+## Paired experiment: does retrieval help?
+
+`paired_experiment.py` answers a question set twice with the same model, once
+with retrieved passages and once without, holding model, prompts, decoding
+settings, seed and token budget identical so that the only intended difference
+is the passages.
+
+```bash
+LLM_AFTER_READY=llm/rag/after_ready.sh LLM_CTX=8192 RAG_MODE=experiment \
+RAG_QUESTIONS=/path/to/questions.jsonl RAG_EXPERIMENT_OUT=$DIR \
+    sbatch --account=${PAWSEY_PROJECT}-gpu --export=ALL llm/llama.cpp/serve.slurm
+```
+
+It writes `answers.jsonl` (every attempt, condition-labelled, with timings) and
+`retrieved_passages.jsonl` (exactly what the retrieval condition was given).
+
+- **Failures are recorded, not dropped.** A condition that quietly answered
+  fewer questions than the other would bias the comparison between them.
+- **`--evidence-only`** retrieves without answering. Run it before asking a
+  question you expect the corpus cannot support: a model that abstains is only
+  interesting once you know the evidence was genuinely absent rather than
+  merely unretrieved.
+- Answer keys are never passed to this script, so the answering process cannot
+  see them. Keep keys in a separate file.
+- Each answer starts a fresh conversation; nothing carries between questions.
+
 ## Design choices
 
 - **Openly licensed text only.** `select` keeps only articles whose Europe PMC
