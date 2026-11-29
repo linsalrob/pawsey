@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
-"""Run one question set twice: model alone, and model with retrieved passages.
+"""Run one question set under matched conditions: alone, retrieved, curated.
 
   paired_experiment.py --root DIR --embed-url URL --chat-url URL --chat-model M \
-      --questions questions.jsonl --out-dir DIR [--conditions A,B] [--k 8]
+      --questions questions.jsonl --out-dir DIR [--conditions A,B,C] [--k 8] \
+      [--curated curated_passages.jsonl]
 
-The point of the pair is that only one thing differs between the two runs: the
-presence of retrieved passages and their source metadata. Everything else -
-model, prompts, decoding settings, seed, token budget - is held identical, and
-each answer starts a fresh conversation so nothing carries over between
-questions.
+  A  model alone, no passages
+  B  model plus the top k passages from automatic hybrid retrieval
+  C  model plus passages named in --curated, hand-picked from the same index
+
+The point of the pairing is that only one thing differs between the runs: which
+passages, if any, the model is given. Everything else - model, prompts, decoding
+settings, seed, token budget - is held identical, and each answer starts a fresh
+conversation so nothing carries over between questions.
+
+B and C share one system prompt and one passage layout, so a difference between
+them is a difference in the passages, not in how they were presented. C is
+capped at k passages for the same reason; if a curated list is longer, the run
+stops rather than quietly giving C a larger budget than B.
 
 Writes answers.jsonl (every attempt, including failures, with timings) and
 retrieved_passages.jsonl (what condition B was actually given). Failures are
@@ -81,6 +90,7 @@ def main():
     ap.add_argument("--embed-key-file")
     ap.add_argument("--chat-key-file")
     ap.add_argument("--conditions", default="A,B")
+    ap.add_argument("--curated", help="jsonl of {qid, passage_ids, rationale} for condition C")
     ap.add_argument("--think", action="store_true")
     ap.add_argument("--max-tokens", type=int, default=1536)
     ap.add_argument("-k", type=int, default=8)
@@ -96,8 +106,24 @@ def main():
     qs = [json.loads(l) for l in open(a.questions) if l.strip()]
     conds = [c.strip() for c in a.conditions.split(",") if c.strip()]
 
+    curated = {}
+    if "C" in conds:
+        if not a.curated:
+            ap.error("condition C needs --curated")
+        for line in open(a.curated):
+            if line.strip():
+                r = json.loads(line)
+                ids = r["passage_ids"]
+                if len(ids) > a.k:
+                    ap.error(f"{r['qid']}: {len(ids)} curated passages exceeds k={a.k}; "
+                             "C must not get a larger budget than B")
+                curated[r["qid"]] = ids
+        missing = [q["qid"] for q in qs if q["qid"] not in curated]
+        if missing:
+            ap.error(f"no curated passages for {missing}")
+
     idx = None
-    if "B" in conds:
+    if {"B", "C"} & set(conds):
         idx = rag.Index(a.root, rag.Embedder(a.embed_url, rag._key(a.embed_key_file)))
 
     if a.evidence_only:
@@ -126,7 +152,7 @@ def main():
         for cond in conds:
             rec = {"qid": q["qid"], "condition": cond, "task": q["task"], "area": q["area"],
                    "label": a.label, "model": a.chat_model, "think": a.think,
-                   "max_tokens": a.max_tokens, "k": a.k if cond == "B" else 0}
+                   "max_tokens": a.max_tokens, "k": 0 if cond == "A" else a.k}
             t0 = time.time()
             try:
                 if cond == "A":
@@ -138,7 +164,8 @@ def main():
                                abstained=bool(rag.ABSTAIN.search(text)))
                 else:
                     t_s = time.time()
-                    ps = idx.search(q["question"], a.k)
+                    ps = (idx.search(q["question"], a.k) if cond == "B"
+                          else idx.by_ids(curated[q["qid"]]))
                     search_s = time.time() - t_s
                     ctx = "\n\n".join(
                         f"[{i}] ({p.get('citekey', p.get('pmcid'))}; {p['title']}; "
@@ -154,7 +181,8 @@ def main():
                                abstained=bool(rag.ABSTAIN.search(text)),
                                search_s=round(search_s, 3))
                     for i, p in enumerate(ps, 1):
-                        passages.append({"qid": q["qid"], "n": i, "passage_id": p["id"],
+                        passages.append({"qid": q["qid"], "condition": cond,
+                                         "n": i, "passage_id": p["id"],
                                          "citekey": p.get("citekey", p.get("pmcid")),
                                          "section": p.get("section", ""), "year": p.get("year"),
                                          "doi": p.get("doi", ""), "title": p.get("title", ""),

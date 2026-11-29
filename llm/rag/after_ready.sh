@@ -12,7 +12,8 @@
 # 3. then, by RAG_MODE:
 #    - serve (default): runs the RAG HTTP service until the job ends;
 #    - eval: scores RAG_QUESTIONS and writes the results to the run directory;
-#    - experiment: paired with/without-retrieval run over RAG_QUESTIONS;
+#    - experiment: matched-condition run over RAG_QUESTIONS (alone, retrieved,
+#      and optionally curated passages);
 #    - index: stops after building the index.
 set -euo pipefail
 HERE=${LLM_DIR:-${SLURM_SUBMIT_DIR:-.}/llm}
@@ -68,8 +69,9 @@ eval)
         | tee "$LLM_RUN_DIR/rag-eval.md"
     ;;
 experiment)
-    # Paired run: the same model with and without retrieval. Answer keys are
-    # never passed in, so the answering process cannot see them.
+    # Paired run: the same model alone, with automatic retrieval, and - when
+    # RAG_EXPERIMENT_ARGS asks for condition C - with hand-picked passages.
+    # Answer keys are never passed in, so the answering process cannot see them.
     : "${RAG_QUESTIONS:?Set RAG_QUESTIONS=/path/to/questions.jsonl}"
     python3 "$HERE/rag/paired_experiment.py" "${common[@]}" "${chat[@]}" \
         --questions "$RAG_QUESTIONS" --label "$LLM_RUNTIME" \

@@ -158,6 +158,23 @@ class Index:
     def ids(self, rows):
         return [self.con.execute("select id from passages where n = ?", (n,)).fetchone()[0] for n in rows]
 
+    def by_ids(self, ids):
+        """Fetch named passages in the given order, for a hand-picked condition.
+
+        An unknown id raises rather than being skipped: a curated passage set
+        that silently lost an entry would be compared against a retrieved set of
+        a different size, which is the confound the pairing exists to avoid.
+        """
+        cols = ["id", "pmcid", "doi", "year", "license", "title", "section", "text"]
+        out = []
+        for pid in ids:
+            r = self.con.execute(
+                f"select {', '.join(cols)} from passages where id = ?", (pid,)).fetchone()
+            if r is None:
+                raise KeyError(f"no passage {pid!r} in this index")
+            out.append(dict(zip(cols, r), score=None, dense_rank=None, bm25_rank=None))
+        return out
+
     @staticmethod
     def fuse(dense, sparse, rrf=60):
         """Reciprocal rank fusion: {row number: score} over both rankings."""
