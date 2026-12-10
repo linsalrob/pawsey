@@ -1,6 +1,6 @@
-# Shared Agent Guidance (installed as `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, ...)
+# Shared Agent Guidance (installed as `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.gemini/config/rules/pawsey-*.md`, ...)
 
-Global working agreements shared by every CLI coding agent in use on this system — currently Codex CLI and Claude Code, and any future agent whose home directory is pointed at this file. These instructions apply when no more specific repository or subdirectory guidance overrides them.
+Global working agreements shared by every CLI coding agent in use on this system — currently Codex CLI, Claude Code, and Antigravity (`agy`), and any future agent whose home directory is pointed at this file. These instructions apply when no more specific repository or subdirectory guidance overrides them.
 
 ## Scope and provenance
 
@@ -14,30 +14,36 @@ Agent-specific behaviour lives in separate overlay files next to this one:
 
 ```text
 GitHubs/pawsey/agents/
-  AGENTS.md          <- this file: shared base
-  AGENTS.codex.md     <- Codex CLI overlay
-  AGENTS.claude.md    <- Claude Code overlay
-  build.sh             <- installs base + each overlay as real files
-  skills/*/SKILL.md    <- installed the same way into both agents' skill dirs
+  AGENTS.md              <- this file: shared base
+  AGENTS.codex.md        <- Codex CLI overlay
+  AGENTS.claude.md       <- Claude Code overlay
+  AGENTS.antigravity.md  <- Antigravity overlay
+  build.sh               <- installs base + each overlay as real files
+  skills/*/SKILL.md      <- installed the same way into each agent's skill dir
 ```
 
 Codex CLI auto-loads `~/.codex/AGENTS.md`. Claude Code auto-loads
 `~/.claude/CLAUDE.md`, **not** `AGENTS.md` — that's why the file installed
-for Claude is named `CLAUDE.md` rather than `AGENTS.md`. Both installed files
-are the shared base with that agent's overlay appended, so each agent gets
-the full picture in one file without having to dereference anything itself.
+for Claude is named `CLAUDE.md` rather than `AGENTS.md`. Antigravity
+auto-loads global rules from `~/.gemini/config/rules/*.md` with a 24,000-byte
+per-file cap, so `build.sh` splits the combined Antigravity guidance on
+section boundaries into `trigger: always_on` chunks at
+`~/.gemini/config/rules/pawsey-*.md`. Each agent's installed files include
+the shared base with that agent's overlay appended, so each agent gets the
+full picture automatically without having to dereference anything itself.
 
 **These are installed as real file copies, not symlinks.** This checkout
 lives under `$HOME/GitHubs`, which on this system is itself symlinked onto
 `/scratch` — subject to Pawsey's 21-day scratch purge policy. A symlink from
-`~/.codex/` or `~/.claude/` into a path that can vanish in three weeks would
-silently break both agents' config. `agents/build.sh` installs plain copies
-instead, into `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`,
+`~/.codex/`, `~/.claude/`, or `~/.gemini/config/` into a path that can vanish
+in three weeks would silently break the agents' config. `agents/build.sh`
+installs plain copies instead, into `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`,
 `~/.claude/AGENTS.md` (the shared base alone, for manual reference — not
-what Claude Code auto-loads), and both agents' `skills/` directories.
+what Claude Code auto-loads), `~/.gemini/config/rules/pawsey-*.md`, and each
+agent's `skills/` directory.
 
 Whenever this file, an overlay, or anything under `skills/` is edited, run
-`agents/build.sh` to reinstall before the change takes effect in either
+`agents/build.sh` to reinstall before the change takes effect in each
 agent's next session. `build.sh` also wires up a `post-merge` git hook
 (`agents/hooks/post-merge`) the first time it runs in a checkout, so every
 later `git pull` reinstalls automatically — a fresh checkout (e.g. after a
@@ -54,9 +60,9 @@ installed). Export them in
 `~/.bashrc` so the `post-merge` hook uses them too.
 
 Wherever this file says **the agent**, it means whichever CLI coding agent is
-currently executing — Codex CLI, Claude Code, or another agent added later
-with its own `AGENTS.<name>.md` overlay. Content specific to one agent
-belongs in that agent's overlay, not here.
+currently executing — Codex CLI, Claude Code, Antigravity, or another agent
+added later with its own `AGENTS.<name>.md` overlay. Content specific to one
+agent belongs in that agent's overlay, not here.
 
 ## Instruction precedence
 
@@ -1174,8 +1180,8 @@ gzip -cd ...
 sha256sum ...
 ```
 
-Reads of this file — via `~/.codex/AGENTS.md`, `~/.claude/AGENTS.md`, or any other agent-home
-symlink pointing at the same canonical `AGENTS.md` — and installed skill instructions are
+Reads of this file — via `~/.codex/AGENTS.md`, `~/.claude/AGENTS.md`, `~/.gemini/config/rules/pawsey-*.md`, or any other agent-home
+copy or symlink pointing at the same canonical `AGENTS.md` — and installed skill instructions are
 approved when needed to follow current agent policy. These approvals do not permit broad credential-directory
 reads, environment dumps, or output that exposes tokens or secrets.
 

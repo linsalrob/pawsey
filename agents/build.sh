@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # Installs REAL COPIES (not symlinks) of the shared AGENTS.md config and
-# skills into ~/.codex/ and ~/.claude/.
+# skills into ~/.codex/, ~/.claude/, and ~/.gemini/config/.
 #
 # Why copies instead of symlinks: this repo checkout lives under
 # $HOME/GitHubs, which on this system is itself symlinked onto /scratch —
 # subject to Pawsey's 21-day scratch purge policy. A symlink into a purged
-# path breaks silently and takes down both agents' config with it. GitHub is
+# path breaks silently and takes down the agents' config with it. GitHub is
 # the durable source of truth; run this script (after `git pull` if you're
 # restoring onto a fresh /scratch) to (re)install working local copies.
 #
-# Re-run after editing AGENTS.md, AGENTS.codex.md, AGENTS.claude.md, or
-# anything under skills/. This script also wires up a post-merge git hook
-# (see hooks/post-merge) so it reruns itself automatically after future
-# `git pull`s — you only need to run it by hand once per fresh checkout.
+# Re-run after editing AGENTS.md, AGENTS.codex.md, AGENTS.claude.md,
+# AGENTS.antigravity.md, or anything under skills/. This script also wires up
+# a post-merge git hook (see hooks/post-merge) so it reruns itself
+# automatically after future `git pull`s — you only need to run it by hand once
+# per fresh checkout.
 #
 # Other users can run this from their own clone. Two settings personalise the
 # installed copies (export them in ~/.bashrc so the post-merge hook sees them
@@ -38,7 +39,7 @@ HANDOFF_SKILLS="ask-chatgpt ask-claude"
 echo "GitHub owner: $AGENT_GH_OWNER    handoff repo: ${AGENT_HANDOFF_REPO:-<unset: handoffs disabled>}"
 
 echo "Removing any leftover symlinks at install targets..."
-for l in ~/.codex/AGENTS.md ~/.claude/CLAUDE.md ~/.claude/AGENTS.md ~/.claude/skills; do
+for l in ~/.codex/AGENTS.md ~/.claude/CLAUDE.md ~/.claude/AGENTS.md ~/.claude/skills ~/.gemini/config/rules/pawsey-*.md; do
     if [ -L "$l" ]; then
         rm -f "$l"
         echo "  removed symlink: $l"
@@ -46,10 +47,12 @@ for l in ~/.codex/AGENTS.md ~/.claude/CLAUDE.md ~/.claude/AGENTS.md ~/.claude/sk
 done
 for skill_dir in skills/*/; do
     name=$(basename "$skill_dir")
-    if [ -L ~/.codex/skills/"$name" ]; then
-        rm -f ~/.codex/skills/"$name"
-        echo "  removed symlink: ~/.codex/skills/$name"
-    fi
+    for s in ~/.codex/skills/"$name" ~/.claude/skills/"$name" ~/.gemini/config/skills/"$name"; do
+        if [ -L "$s" ]; then
+            rm -f "$s"
+            echo "  removed symlink: $s"
+        fi
+    done
 done
 
 manifest=~/.config/pawsey-agents/installed.sha256
@@ -117,7 +120,7 @@ personalise() {
         "$1"
 }
 
-# --- AGENTS.md (Codex) / CLAUDE.md (Claude Code) ---
+# --- AGENTS.md (Codex) / CLAUDE.md (Claude Code) / Antigravity rules ---
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -143,6 +146,154 @@ install_file "$tmp/AGENTS.codex.md" ~/.codex/AGENTS.md
 install_file "$tmp/CLAUDE.md"       ~/.claude/CLAUDE.md
 install_file "$tmp/AGENTS.md"       ~/.claude/AGENTS.md   # plain shared base, manual reference only
 
+# Antigravity caps each rule file at 24,000 bytes (truncating on line
+# boundaries above that), so split the combined guidance on section boundaries
+# into modular always_on rule files under ~/.gemini/config/rules/.
+{
+    personalise AGENTS.md
+    printf '\n\n'
+    personalise AGENTS.antigravity.md
+    handoff_note
+} > "$tmp/ANTIGRAVITY.body.md"
+
+mkdir -p "$tmp/agy-rules"
+python3 - "$tmp/ANTIGRAVITY.body.md" "$tmp/agy-rules" <<'PY'
+import os
+import re
+import sys
+
+src_path, out_dir = sys.argv[1], sys.argv[2]
+MAX_BODY_BYTES = 20000
+HARD_CAP_BYTES = 24000
+
+with open(src_path, "r", encoding="utf-8") as f:
+    text = f.read()
+
+def split_by_heading(block, prefix):
+    parts = []
+    cur = []
+    fence = None
+    for line in block.splitlines(True):
+        stripped = line.lstrip()
+        m = re.match(r'^(`{3,}|~{3,})', stripped)
+        if m:
+            marker = m.group(1)
+            if fence is None:
+                fence = (marker[0], len(marker))
+            elif fence[0] == marker[0] and len(marker) >= fence[1] and stripped.strip() == marker[0] * len(stripped.strip()):
+                fence = None
+        if fence is None and line.startswith(prefix) and cur:
+            parts.append("".join(cur))
+            cur = [line]
+        else:
+            cur.append(line)
+    if cur:
+        parts.append("".join(cur))
+    return parts
+
+def split_by_blank_lines(block):
+    parts = []
+    cur = []
+    fence = None
+    for line in block.splitlines(True):
+        stripped = line.lstrip()
+        m = re.match(r'^(`{3,}|~{3,})', stripped)
+        if m:
+            marker = m.group(1)
+            if fence is None:
+                fence = (marker[0], len(marker))
+            elif fence[0] == marker[0] and len(marker) >= fence[1] and stripped.strip() == marker[0] * len(stripped.strip()):
+                fence = None
+        cur.append(line)
+        if fence is None and line.strip() == "" and len("".join(cur).encode("utf-8")) > MAX_BODY_BYTES // 2:
+            parts.append("".join(cur))
+            cur = []
+    if cur:
+        parts.append("".join(cur))
+    return parts
+
+def split_to_fit(block):
+    if len(block.encode("utf-8")) <= MAX_BODY_BYTES:
+        return [block]
+    for prefix in ("## ", "### ", "#### "):
+        sub = split_by_heading(block, prefix)
+        if len(sub) > 1:
+            out = []
+            for item in sub:
+                out.extend(split_to_fit(item))
+            return out
+    paras = split_by_blank_lines(block)
+    if len(paras) > 1:
+        out = []
+        for item in paras:
+            out.extend(split_to_fit(item))
+        return out
+    # Last resort: split by line boundary.
+    out = []
+    cur = []
+    cur_len = 0
+    for line in block.splitlines(True):
+        lb = len(line.encode("utf-8"))
+        if cur and cur_len + lb > MAX_BODY_BYTES:
+            out.append("".join(cur))
+            cur = [line]
+            cur_len = lb
+        else:
+            cur.append(line)
+            cur_len += lb
+    if cur:
+        out.append("".join(cur))
+    return out
+
+units = split_to_fit(text)
+chunks = []
+cur = []
+cur_len = 0
+for unit in units:
+    ub = len(unit.encode("utf-8"))
+    if cur and cur_len + ub > MAX_BODY_BYTES:
+        chunks.append("".join(cur).strip() + "\n")
+        cur = [unit]
+        cur_len = ub
+    else:
+        cur.append(unit)
+        cur_len += ub
+if cur:
+    chunks.append("".join(cur).strip() + "\n")
+
+total = len(chunks)
+for idx, body in enumerate(chunks, 1):
+    header = (
+        "---\n"
+        "trigger: always_on\n"
+        'description: "Pawsey shared agent guidance + Antigravity overlay (part %d of %d)"\n'
+        "---\n\n"
+        "<!-- INSTALLED FILE — do not edit directly.\n"
+        "     Source: agents/AGENTS.md + agents/AGENTS.antigravity.md in linsalrob/pawsey.\n"
+        "     Edit those, commit, push, then rerun agents/build.sh. -->\n\n"
+    ) % (idx, total)
+    content = header + body
+    byte_len = len(content.encode("utf-8"))
+    if byte_len > HARD_CAP_BYTES:
+        raise SystemExit("ERROR: Antigravity rule chunk %d exceeds %d bytes (%d)" % (idx, HARD_CAP_BYTES, byte_len))
+    out_path = os.path.join(out_dir, "pawsey-%02d.md" % idx)
+    with open(out_path, "w", encoding="utf-8") as out_f:
+        out_f.write(content)
+PY
+
+for rule_file in "$tmp/agy-rules"/pawsey-*.md; do
+    install_file "$rule_file" ~/.gemini/config/rules/"$(basename "$rule_file")"
+done
+
+agy_rules_prefix="$HOME/.gemini/config/rules/pawsey-"
+while IFS= read -r installed_path; do
+    [ -n "$installed_path" ] || continue
+    base=$(basename "$installed_path")
+    if [ ! -f "$tmp/agy-rules/$base" ]; then
+        remove_file "$installed_path"
+    fi
+done < <(awk -F'\t' -v p="$agy_rules_prefix" 'index($2, p) == 1 { print $2 }' "$manifest")
+
 # --- Skills ---
 
 for skill_dir in skills/*/; do
@@ -150,11 +301,13 @@ for skill_dir in skills/*/; do
     if [ -z "$AGENT_HANDOFF_REPO" ] && [[ " $HANDOFF_SKILLS " == *" $name "* ]]; then
         remove_file ~/.codex/skills/"$name"/SKILL.md
         remove_file ~/.claude/skills/"$name"/SKILL.md
+        remove_file ~/.gemini/config/skills/"$name"/SKILL.md
         continue
     fi
     personalise "$skill_dir/SKILL.md" > "$tmp/$name.SKILL.md"
     install_file "$tmp/$name.SKILL.md" ~/.codex/skills/"$name"/SKILL.md
     install_file "$tmp/$name.SKILL.md" ~/.claude/skills/"$name"/SKILL.md
+    install_file "$tmp/$name.SKILL.md" ~/.gemini/config/skills/"$name"/SKILL.md
 done
 
 # --- Git hook: auto-reinstall after `git pull` ---
