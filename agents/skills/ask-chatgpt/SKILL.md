@@ -24,6 +24,7 @@ anything else, fix `<AGENT>` for the rest of this workflow:
 
 - `Codex` when running inside Codex CLI;
 - `Claude` when running inside Claude Code;
+- `Antigravity` when running inside Antigravity;
 - the appropriate short name for any other CLI agent.
 
 Use `<AGENT>` (and its all-caps form, e.g. `CODEX`, `CLAUDE`, for headings)
