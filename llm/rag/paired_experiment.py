@@ -164,8 +164,15 @@ def main():
                                abstained=bool(rag.ABSTAIN.search(text)))
                 else:
                     t_s = time.time()
-                    ps = (idx.search(q["question"], a.k) if cond == "B"
-                          else idx.by_ids(curated[q["qid"]]))
+                    # The text sent to the model and the text used as the
+                    # retrieval query are not necessarily the same string. Where
+                    # questions share a long preamble of background the model
+                    # needs, using the whole prompt as the query makes every
+                    # query nearly identical and retrieval returns the same
+                    # passages for every question. A question may therefore
+                    # carry its own `retrieval_query`.
+                    ps = (idx.search(q.get("retrieval_query") or q["question"], a.k)
+                          if cond == "B" else idx.by_ids(curated[q["qid"]]))
                     search_s = time.time() - t_s
                     ctx = "\n\n".join(
                         f"[{i}] ({p.get('citekey', p.get('pmcid'))}; {p['title']}; "
