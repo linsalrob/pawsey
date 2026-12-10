@@ -994,15 +994,20 @@ cargo clippy --all-targets --all-features -- -D warnings
 - Use dry-run or preview modes when supported and materially useful.
 - Report the exact remote write actions performed.
 
-## External AI collaboration (ChatGPT, Claude, and future collaborators)
+## External AI collaboration (ChatGPT, Claude, Antigravity, and future collaborators)
 
-ChatGPT and Claude are each available as a higher-level scientific and
-strategic collaborator, reached through the `ask-chatgpt` and `ask-claude`
-skills respectively. Each skill hands a question to a different external AI
-surface (chatgpt.com or claude.ai) via a durable GitHub issue and returns a
-paste-back prompt for the current session.
+ChatGPT, Claude, and Antigravity (`agy`) are available as higher-level
+scientific and strategic collaborators, reached through the `ask-chatgpt`,
+`ask-claude`, and `ask-agy` skills respectively:
 
-The agent is authorised to invoke either skill on its own judgement, not only
+- `ask-chatgpt` and `ask-claude` hand a question to an external web surface
+  (chatgpt.com or claude.ai) via a durable GitHub issue and return a paste-back
+  prompt for the current session.
+- `ask-agy` (installed for Claude Code and Codex CLI) consults Antigravity
+  directly in the terminal via `agy -p` by default, with optional GitHub issue
+  logging (or a GitHub paste-back fallback if `agy` cannot run locally).
+
+The agent is authorised to invoke these skills on its own judgement, not only
 when the user explicitly asks. When a task reaches a point where scientific
 interpretation, strategic direction, literature knowledge, or a consequential
 analytical choice would materially benefit from outside input:
@@ -1016,23 +1021,29 @@ analytical choice would materially benefit from outside input:
    - relevant commits/files/results;
    - the decision or question;
    - your recommended answer or next step.
-4. Invoke the appropriate skill to post this as a GitHub issue, prefixed
-   `<AGENT> → CHATGPT` or `<AGENT> → CLAUDE`, where `<AGENT>` is this
-   session's own short name (`codex`, `claude`, or another agent's tag).
+4. Invoke the appropriate skill:
+   - for `ask-chatgpt` / `ask-claude`, post a GitHub issue prefixed
+     `<AGENT> → CHATGPT` or `<AGENT> → CLAUDE`, where `<AGENT>` is this
+     session's own short name (`codex`, `claude`, `antigravity`, or another
+     agent's tag);
+   - for `ask-agy`, run `agy -p` directly in read-only consultation mode (and
+     optionally log the exchange to GitHub if requested or if local execution
+     is unavailable).
 5. Continue any independent work that does not depend on the answer.
 
 Use ordinary judgement about cost and interruption: reach for this on
 genuinely consequential or uncertain decisions, not routine implementation
-choices. A Claude Code session should generally prefer `ask-chatgpt` for an
-independent second opinion rather than `ask-claude` — consulting a separate
-Claude conversation from inside Claude Code adds a round-trip without the
-independence a second model provides. `ask-claude` is most useful invoked
-from a non-Claude agent (e.g. Codex) that specifically wants Claude's
-perspective.
+choices. A Claude Code session should generally prefer `ask-chatgpt` or
+`ask-agy` for an independent second opinion rather than `ask-claude` —
+consulting a separate Claude conversation from inside Claude Code adds a
+round-trip without the independence a second model provides. `ask-claude` is
+most useful invoked from a non-Claude agent (e.g. Codex or Antigravity) that
+specifically wants Claude's perspective. Likewise, `ask-agy` is not installed
+for Antigravity itself.
 
-When a comment prefixed `CHATGPT → <AGENT>` or `CLAUDE → <AGENT>` is
-provided, treat it as high-level guidance, reconcile it with the repository
-state and this file, and continue the work.
+When a comment prefixed `CHATGPT → <AGENT>`, `CLAUDE → <AGENT>`, or
+`ANTIGRAVITY → <AGENT>` is provided, treat it as high-level guidance,
+reconcile it with the repository state and this file, and continue the work.
 
 ## Pre-approved routine commands
 

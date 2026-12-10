@@ -12,7 +12,7 @@ to find reference databases.
 | `AGENTS.claude.md` | Extra instructions for Claude Code only. |
 | `AGENTS.codex.md` | Extra instructions for Codex CLI only. |
 | `AGENTS.antigravity.md` | Extra instructions for Antigravity (`agy`) only. |
-| `skills/` | Add-ons that let an agent ask ChatGPT or Claude for a second opinion. |
+| `skills/` | Add-ons that let an agent ask ChatGPT, Claude, or Antigravity (`agy`) for a second opinion. |
 | `build.sh` | Installs everything into your home directory. |
 
 ## Install

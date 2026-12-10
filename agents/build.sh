@@ -36,6 +36,7 @@ cd "$(dirname "$0")"
 AGENT_GH_OWNER="${AGENT_GH_OWNER:-linsalrob}"
 AGENT_HANDOFF_REPO="${AGENT_HANDOFF_REPO:-}"
 HANDOFF_SKILLS="ask-chatgpt ask-claude"
+CLAUDE_CODEX_ONLY_SKILLS="ask-agy"
 echo "GitHub owner: $AGENT_GH_OWNER    handoff repo: ${AGENT_HANDOFF_REPO:-<unset: handoffs disabled>}"
 
 echo "Removing any leftover symlinks at install targets..."
@@ -106,10 +107,13 @@ handoff_note() {
     [ -n "$AGENT_HANDOFF_REPO" ] && return 0
     printf '\n\n## Handoffs disabled on this install\n\n'
     printf 'AGENT_HANDOFF_REPO was not set when agents/build.sh installed this file,\n'
-    printf 'so the `ask-chatgpt` and `ask-claude` skills are not installed. Ignore the\n'
-    printf '"External AI collaboration" section above: do not create handoff issues or\n'
-    printf 'evidence bundles. If the user asks for a handoff, tell them to set\n'
-    printf 'AGENT_HANDOFF_REPO (for example in ~/.bashrc) and rerun agents/build.sh.\n'
+    printf 'so the `ask-chatgpt` and `ask-claude` skills are not installed. Ignore\n'
+    printf 'those handoff skills in the "External AI collaboration" section above and\n'
+    printf 'do not create handoff issues or `agent-handoffs` evidence bundles. (`ask-agy`\n'
+    printf 'remains available for Claude Code and Codex CLI via direct local `agy -p`\n'
+    printf 'calls, without `agent-handoffs` bundles.) If the user asks for GitHub\n'
+    printf 'handoffs, tell them to set AGENT_HANDOFF_REPO (for example in ~/.bashrc)\n'
+    printf 'and rerun agents/build.sh.\n'
 }
 
 # Substitute the per-user GitHub owner and handoff repo into a source file.
@@ -307,7 +311,11 @@ for skill_dir in skills/*/; do
     personalise "$skill_dir/SKILL.md" > "$tmp/$name.SKILL.md"
     install_file "$tmp/$name.SKILL.md" ~/.codex/skills/"$name"/SKILL.md
     install_file "$tmp/$name.SKILL.md" ~/.claude/skills/"$name"/SKILL.md
-    install_file "$tmp/$name.SKILL.md" ~/.gemini/config/skills/"$name"/SKILL.md
+    if [[ " $CLAUDE_CODEX_ONLY_SKILLS " == *" $name "* ]]; then
+        remove_file ~/.gemini/config/skills/"$name"/SKILL.md
+    else
+        install_file "$tmp/$name.SKILL.md" ~/.gemini/config/skills/"$name"/SKILL.md
+    fi
 done
 
 # --- Git hook: auto-reinstall after `git pull` ---

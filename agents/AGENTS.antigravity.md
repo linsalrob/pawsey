@@ -19,7 +19,9 @@ modular `trigger: always_on` rule files under
 
 For the shared base's `<AGENT>` placeholders (used in the "External AI
 collaboration" section and by the `ask-chatgpt` / `ask-claude` skills): this
-session's `<AGENT>` is `Antigravity` (`ANTIGRAVITY` in all-caps contexts).
+session's `<AGENT>` is `Antigravity` (`ANTIGRAVITY` in all-caps contexts). The
+`ask-agy` skill is intentionally installed only for Claude Code and Codex CLI,
+not for Antigravity itself.
 
 ### Relationship to Antigravity's sandbox and permission system
 
