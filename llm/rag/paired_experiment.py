@@ -82,6 +82,20 @@ def _chat(url, model, key, system, user, max_tokens, think):
             d.get("usage", {}))
 
 
+def _retrieval_query(q):
+    """The text to search the index with for question record `q`.
+
+    The text sent to the model and the text used as the retrieval query are
+    not necessarily the same string. Where questions share a long preamble of
+    background the model needs, using the whole prompt as the query makes every
+    query nearly identical and retrieval returns the same passages for every
+    question. A question may therefore carry its own `retrieval_query`. The
+    evidence check and condition B must both use this, or the check inspects
+    different passages from those the model is given.
+    """
+    return q.get("retrieval_query") or q["question"]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -133,7 +147,7 @@ def main():
         # genuinely absent rather than merely unretrieved.
         rows = []
         for q in qs:
-            ps = idx.search(q["question"], a.k)
+            ps = idx.search(_retrieval_query(q), a.k)
             rows.append({"qid": q["qid"], "n_passages": len(ps),
                          "passages": [{"passage_id": p["id"], "citekey": p.get("citekey",
                                        p.get("pmcid")), "year": p.get("year"),
@@ -164,8 +178,8 @@ def main():
                                abstained=bool(rag.ABSTAIN.search(text)))
                 else:
                     t_s = time.time()
-                    ps = (idx.search(q["question"], a.k) if cond == "B"
-                          else idx.by_ids(curated[q["qid"]]))
+                    ps = (idx.search(_retrieval_query(q), a.k)
+                          if cond == "B" else idx.by_ids(curated[q["qid"]]))
                     search_s = time.time() - t_s
                     ctx = "\n\n".join(
                         f"[{i}] ({p.get('citekey', p.get('pmcid'))}; {p['title']}; "

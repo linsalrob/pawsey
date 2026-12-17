@@ -1,6 +1,6 @@
 # Agent instructions
 
-Shared instructions for AI coding agents (Claude Code and Codex CLI) on Pawsey
+Shared instructions for AI coding agents (Claude Code, Codex CLI, and Antigravity) on Pawsey
 systems. They cover things like how to use Slurm, git safety rules and where
 to find reference databases.
 
@@ -11,7 +11,8 @@ to find reference databases.
 | `AGENTS.md` | The main instructions every agent follows. Start here. |
 | `AGENTS.claude.md` | Extra instructions for Claude Code only. |
 | `AGENTS.codex.md` | Extra instructions for Codex CLI only. |
-| `skills/` | Add-ons that let an agent ask ChatGPT or Claude for a second opinion. |
+| `AGENTS.antigravity.md` | Extra instructions for Antigravity (`agy`) only. |
+| `skills/` | Add-ons that let an agent ask ChatGPT, Claude, or Antigravity (`agy`) for a second opinion. |
 | `build.sh` | Installs everything into your home directory. |
 
 ## Install
@@ -50,8 +51,11 @@ pawsey/agents/build.sh
 ```
 
 This puts the instructions where each agent reads them:
-`~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`. If you already have your own
-copies there, they are saved as `<file>.bak.<date>` first.
+`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, and (split into `<24 KB`
+`always_on` rule chunks) `~/.gemini/config/rules/pawsey-*.md`, plus each
+agent's `skills/` directory (`~/.claude/skills/`, `~/.codex/skills/`,
+`~/.gemini/config/skills/`). If you already have your own copies there, they
+are saved as `<file>.bak.<date>` first.
 
 
 ## Updating

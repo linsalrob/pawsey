@@ -1,6 +1,6 @@
-# Shared Agent Guidance (installed as `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, ...)
+# Shared Agent Guidance (installed as `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.gemini/config/rules/pawsey-*.md`, ...)
 
-Global working agreements shared by every CLI coding agent in use on this system — currently Codex CLI and Claude Code, and any future agent whose home directory is pointed at this file. These instructions apply when no more specific repository or subdirectory guidance overrides them.
+Global working agreements shared by every CLI coding agent in use on this system — currently Codex CLI, Claude Code, and Antigravity (`agy`), and any future agent whose home directory is pointed at this file. These instructions apply when no more specific repository or subdirectory guidance overrides them.
 
 ## Scope and provenance
 
@@ -14,30 +14,36 @@ Agent-specific behaviour lives in separate overlay files next to this one:
 
 ```text
 GitHubs/pawsey/agents/
-  AGENTS.md          <- this file: shared base
-  AGENTS.codex.md     <- Codex CLI overlay
-  AGENTS.claude.md    <- Claude Code overlay
-  build.sh             <- installs base + each overlay as real files
-  skills/*/SKILL.md    <- installed the same way into both agents' skill dirs
+  AGENTS.md              <- this file: shared base
+  AGENTS.codex.md        <- Codex CLI overlay
+  AGENTS.claude.md       <- Claude Code overlay
+  AGENTS.antigravity.md  <- Antigravity overlay
+  build.sh               <- installs base + each overlay as real files
+  skills/*/SKILL.md      <- installed the same way into each agent's skill dir
 ```
 
 Codex CLI auto-loads `~/.codex/AGENTS.md`. Claude Code auto-loads
 `~/.claude/CLAUDE.md`, **not** `AGENTS.md` — that's why the file installed
-for Claude is named `CLAUDE.md` rather than `AGENTS.md`. Both installed files
-are the shared base with that agent's overlay appended, so each agent gets
-the full picture in one file without having to dereference anything itself.
+for Claude is named `CLAUDE.md` rather than `AGENTS.md`. Antigravity
+auto-loads global rules from `~/.gemini/config/rules/*.md` with a 24,000-byte
+per-file cap, so `build.sh` splits the combined Antigravity guidance on
+section boundaries into `trigger: always_on` chunks at
+`~/.gemini/config/rules/pawsey-*.md`. Each agent's installed files include
+the shared base with that agent's overlay appended, so each agent gets the
+full picture automatically without having to dereference anything itself.
 
 **These are installed as real file copies, not symlinks.** This checkout
 lives under `$HOME/GitHubs`, which on this system is itself symlinked onto
 `/scratch` — subject to Pawsey's 21-day scratch purge policy. A symlink from
-`~/.codex/` or `~/.claude/` into a path that can vanish in three weeks would
-silently break both agents' config. `agents/build.sh` installs plain copies
-instead, into `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`,
+`~/.codex/`, `~/.claude/`, or `~/.gemini/config/` into a path that can vanish
+in three weeks would silently break the agents' config. `agents/build.sh`
+installs plain copies instead, into `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`,
 `~/.claude/AGENTS.md` (the shared base alone, for manual reference — not
-what Claude Code auto-loads), and both agents' `skills/` directories.
+what Claude Code auto-loads), `~/.gemini/config/rules/pawsey-*.md`, and each
+agent's `skills/` directory.
 
 Whenever this file, an overlay, or anything under `skills/` is edited, run
-`agents/build.sh` to reinstall before the change takes effect in either
+`agents/build.sh` to reinstall before the change takes effect in each
 agent's next session. `build.sh` also wires up a `post-merge` git hook
 (`agents/hooks/post-merge`) the first time it runs in a checkout, so every
 later `git pull` reinstalls automatically — a fresh checkout (e.g. after a
@@ -54,9 +60,9 @@ installed). Export them in
 `~/.bashrc` so the `post-merge` hook uses them too.
 
 Wherever this file says **the agent**, it means whichever CLI coding agent is
-currently executing — Codex CLI, Claude Code, or another agent added later
-with its own `AGENTS.<name>.md` overlay. Content specific to one agent
-belongs in that agent's overlay, not here.
+currently executing — Codex CLI, Claude Code, Antigravity, or another agent
+added later with its own `AGENTS.<name>.md` overlay. Content specific to one
+agent belongs in that agent's overlay, not here.
 
 ## Instruction precedence
 
@@ -988,15 +994,20 @@ cargo clippy --all-targets --all-features -- -D warnings
 - Use dry-run or preview modes when supported and materially useful.
 - Report the exact remote write actions performed.
 
-## External AI collaboration (ChatGPT, Claude, and future collaborators)
+## External AI collaboration (ChatGPT, Claude, Antigravity, and future collaborators)
 
-ChatGPT and Claude are each available as a higher-level scientific and
-strategic collaborator, reached through the `ask-chatgpt` and `ask-claude`
-skills respectively. Each skill hands a question to a different external AI
-surface (chatgpt.com or claude.ai) via a durable GitHub issue and returns a
-paste-back prompt for the current session.
+ChatGPT, Claude, and Antigravity (`agy`) are available as higher-level
+scientific and strategic collaborators, reached through the `ask-chatgpt`,
+`ask-claude`, and `ask-agy` skills respectively:
 
-The agent is authorised to invoke either skill on its own judgement, not only
+- `ask-chatgpt` and `ask-claude` hand a question to an external web surface
+  (chatgpt.com or claude.ai) via a durable GitHub issue and return a paste-back
+  prompt for the current session.
+- `ask-agy` (installed for Claude Code and Codex CLI) consults Antigravity
+  directly in the terminal via `agy -p` by default, with optional GitHub issue
+  logging (or a GitHub paste-back fallback if `agy` cannot run locally).
+
+The agent is authorised to invoke these skills on its own judgement, not only
 when the user explicitly asks. When a task reaches a point where scientific
 interpretation, strategic direction, literature knowledge, or a consequential
 analytical choice would materially benefit from outside input:
@@ -1010,23 +1021,29 @@ analytical choice would materially benefit from outside input:
    - relevant commits/files/results;
    - the decision or question;
    - your recommended answer or next step.
-4. Invoke the appropriate skill to post this as a GitHub issue, prefixed
-   `<AGENT> → CHATGPT` or `<AGENT> → CLAUDE`, where `<AGENT>` is this
-   session's own short name (`codex`, `claude`, or another agent's tag).
+4. Invoke the appropriate skill:
+   - for `ask-chatgpt` / `ask-claude`, post a GitHub issue prefixed
+     `<AGENT> → CHATGPT` or `<AGENT> → CLAUDE`, where `<AGENT>` is this
+     session's own short name (`codex`, `claude`, `antigravity`, or another
+     agent's tag);
+   - for `ask-agy`, run `agy -p` directly in read-only consultation mode (and
+     optionally log the exchange to GitHub if requested or if local execution
+     is unavailable).
 5. Continue any independent work that does not depend on the answer.
 
 Use ordinary judgement about cost and interruption: reach for this on
 genuinely consequential or uncertain decisions, not routine implementation
-choices. A Claude Code session should generally prefer `ask-chatgpt` for an
-independent second opinion rather than `ask-claude` — consulting a separate
-Claude conversation from inside Claude Code adds a round-trip without the
-independence a second model provides. `ask-claude` is most useful invoked
-from a non-Claude agent (e.g. Codex) that specifically wants Claude's
-perspective.
+choices. A Claude Code session should generally prefer `ask-chatgpt` or
+`ask-agy` for an independent second opinion rather than `ask-claude` —
+consulting a separate Claude conversation from inside Claude Code adds a
+round-trip without the independence a second model provides. `ask-claude` is
+most useful invoked from a non-Claude agent (e.g. Codex or Antigravity) that
+specifically wants Claude's perspective. Likewise, `ask-agy` is not installed
+for Antigravity itself.
 
-When a comment prefixed `CHATGPT → <AGENT>` or `CLAUDE → <AGENT>` is
-provided, treat it as high-level guidance, reconcile it with the repository
-state and this file, and continue the work.
+When a comment prefixed `CHATGPT → <AGENT>`, `CLAUDE → <AGENT>`, or
+`ANTIGRAVITY → <AGENT>` is provided, treat it as high-level guidance,
+reconcile it with the repository state and this file, and continue the work.
 
 ## Pre-approved routine commands
 
@@ -1174,8 +1191,8 @@ gzip -cd ...
 sha256sum ...
 ```
 
-Reads of this file — via `~/.codex/AGENTS.md`, `~/.claude/AGENTS.md`, or any other agent-home
-symlink pointing at the same canonical `AGENTS.md` — and installed skill instructions are
+Reads of this file — via `~/.codex/AGENTS.md`, `~/.claude/AGENTS.md`, `~/.gemini/config/rules/pawsey-*.md`, or any other agent-home
+copy or symlink pointing at the same canonical `AGENTS.md` — and installed skill instructions are
 approved when needed to follow current agent policy. These approvals do not permit broad credential-directory
 reads, environment dumps, or output that exposes tokens or secrets.
 
@@ -1483,3 +1500,63 @@ A task is complete when:
   - where it changed;
   - what validation was run;
   - any remaining limitations or follow-up work.
+
+
+# Long-horizon scientific agents
+
+Treat the evolving project state holistically, not each exchange independently. Local workspaces are authoritative for data/execution; Git/issue records preserve context, evidence, decisions and corrections. Never disclose restricted data, secrets or raw transcripts.
+
+## Identity and authority
+- Use distinct least-privilege identities. Record actor/model/system/session/role; mark self-reported identity as unverified. Shared accounts, signatures and credentials do not prove authorship or approval.
+- Distinguish human instructions, relayed instructions and agent proposals. Record approval source, scope and limits. Obtain explicit authorisation for external actions, disclosure, release, licence acceptance and compute beyond budget. Humans retain scientific, spending and publication authority.
+
+## HPC accounting
+- Before submission: record task/issue, purpose, success criteria, inputs/code/env, requested resources, estimated cost and approval.
+- After submission: record system/scheduler/job ID in manifest. Reconcile all terminal jobs (including failed/cancelled) using `sacct`/`qstat` or site accounting: state, exit, submit/start/end, requested/allocated CPU/GPU/RAM, wait/runtime, SU, outputs and validation. Count allocations once; distinguish estimated/actual/unavailable. Scheduler success != scientific success.
+
+## Artifact provenance
+- For key outputs record input content hashes, generator commit, command/params/seed, software/env, job ID, UTC generation time, output hash, caveats and validation. Identify sequences by documented normalised content hash; retain original IDs as metadata only. Names/mtimes are not identity.
+- On input/code/config change, invalidate dependent outputs; regenerate/revalidate and reassess affected claims before reuse. Fixing a generator does not fix existing outputs.
+- At freeze points snapshot issue text and pin evidence commits/hashes; mutable URLs/branches are not immutable evidence.
+
+## Coordination
+- On start/resume read `PROJECT.md`, issue, claims, blockers, decisions and corrections; reconcile local notes. Claim non-overlapping task/scope/deliverables/files/branch before edits. Maintain machine-readable claims (actor/task/status/branch/dependencies/updated_at) and blockers (task/evidence/attempts/workaround); check before duplicating work.
+- Handoffs specify recipient, question/action, pinned evidence, deliverable and constraints; record response and closure. Use approved notifications; issue posts do not imply activation. Escape bot mentions unless invocation is authorised. Stop/consult human on scope drift.
+
+## Recovery and validation
+- Start/end sessions: check unanswered consultations, unshared findings, stale artifacts/monitoring/quotas, job state, corrections and blockers. CI (manual fallback): require `PROJECT.md`/manifests, validate schemas/hashes/dependencies, size/disclosure limits, overdue handoffs and scheduler consistency.
+- On error: preserve record; cite evidence, affected claims/artifacts, retract/correct, regenerate/revalidate downstream, update project state. Distinguish detected/proposed/implemented/verified. Propose reusable tools/rules for recurring failures; review/approve shared policy changes.
+
+## Structured evaluation
+Every post: machine-readable header (`null` if unknown; no guessed values):
+
+```yaml
+schema: agent-handoff/v1
+event_id: null
+timestamp: null # UTC
+project: null
+task_id: null
+actor: null
+actor_type: null
+identity_verified: false
+role: null
+model: null
+system: null
+session_id: null
+event_type: null
+evidence_commit: null
+related_event: null
+status: null
+scheduler_jobs: [] # system/scheduler/job_id
+```
+
+Event types: `task_claimed`, `plan_proposed`, `decision_recorded`, `approval_requested`, `approval_granted`, `job_submitted`, `job_completed`, `job_failed`, `result_reported`, `review_requested`, `review_completed`, `correction`, `retraction`, `blocker_reported`, `blocker_resolved`, `handoff_requested`, `handoff_completed`, `task_completed`.
+
+Record tokens/resources/timing/review/task outcomes when available; label observed/estimated/inferred/unavailable. Include failures, negative results and abandoned approaches. Use predefined quality criteria and independent checks; self-assessment is not validation. Separate operational, computational and scientific success.
+
+## Durable scientific knowledge
+- At task close consolidate findings into `PROJECT.md`, distinguishing established knowledge, provisional interpretations, rejected hypotheses, negative results, constraints and open questions.
+- Pin supporting evidence; explicitly supersede outdated conclusions without losing their history.
+- Reuse established knowledge; avoid repeating settled investigations unless new evidence warrants.
+- Propagate transferable lessons into reviewed shared agent policy, reusable tools or validation procedures.
+- Treat the project, not the session or model, as the unit of cumulative scientific learning.
