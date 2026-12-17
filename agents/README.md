@@ -12,7 +12,7 @@ to find reference databases.
 | `AGENTS.claude.md` | Extra instructions for Claude Code only. |
 | `AGENTS.codex.md` | Extra instructions for Codex CLI only. |
 | `AGENTS.antigravity.md` | Extra instructions for Antigravity (`agy`) only. |
-| `skills/` | Add-ons that let an agent ask ChatGPT, Claude, or Antigravity (`agy`) for a second opinion. |
+| `skills/` | Guidance loaded only when relevant: second opinions from ChatGPT, Claude or Antigravity (`ask-*`), and topic detail moved out of `AGENTS.md` (large Setonix campaigns, structure prediction, conda environments, Rust, installing scientific software, sequence identity and HashFASTA, Python figures, pull requests). |
 | `build.sh` | Installs everything into your home directory. |
 
 ## Install
@@ -57,6 +57,13 @@ agent's `skills/` directory (`~/.claude/skills/`, `~/.codex/skills/`,
 `~/.gemini/config/skills/`). If you already have your own copies there, they
 are saved as `<file>.bak.<date>` first.
 
+
+## Keeping startup small
+
+Every agent reads the whole of `AGENTS.md` at the start of every session, but
+only the one-line description of each skill. Put guidance that matters only for
+one kind of task (a tool, a model, a workflow) in a skill under `skills/`, and
+leave a short pointer and any always-applicable rule in `AGENTS.md`.
 
 ## Updating
 
