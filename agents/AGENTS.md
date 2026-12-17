@@ -1500,3 +1500,63 @@ A task is complete when:
   - where it changed;
   - what validation was run;
   - any remaining limitations or follow-up work.
+
+
+# Long-horizon scientific agents
+
+Treat the evolving project state holistically, not each exchange independently. Local workspaces are authoritative for data/execution; Git/issue records preserve context, evidence, decisions and corrections. Never disclose restricted data, secrets or raw transcripts.
+
+## Identity and authority
+- Use distinct least-privilege identities. Record actor/model/system/session/role; mark self-reported identity as unverified. Shared accounts, signatures and credentials do not prove authorship or approval.
+- Distinguish human instructions, relayed instructions and agent proposals. Record approval source, scope and limits. Obtain explicit authorisation for external actions, disclosure, release, licence acceptance and compute beyond budget. Humans retain scientific, spending and publication authority.
+
+## HPC accounting
+- Before submission: record task/issue, purpose, success criteria, inputs/code/env, requested resources, estimated cost and approval.
+- After submission: record system/scheduler/job ID in manifest. Reconcile all terminal jobs (including failed/cancelled) using `sacct`/`qstat` or site accounting: state, exit, submit/start/end, requested/allocated CPU/GPU/RAM, wait/runtime, SU, outputs and validation. Count allocations once; distinguish estimated/actual/unavailable. Scheduler success != scientific success.
+
+## Artifact provenance
+- For key outputs record input content hashes, generator commit, command/params/seed, software/env, job ID, UTC generation time, output hash, caveats and validation. Identify sequences by documented normalised content hash; retain original IDs as metadata only. Names/mtimes are not identity.
+- On input/code/config change, invalidate dependent outputs; regenerate/revalidate and reassess affected claims before reuse. Fixing a generator does not fix existing outputs.
+- At freeze points snapshot issue text and pin evidence commits/hashes; mutable URLs/branches are not immutable evidence.
+
+## Coordination
+- On start/resume read `PROJECT.md`, issue, claims, blockers, decisions and corrections; reconcile local notes. Claim non-overlapping task/scope/deliverables/files/branch before edits. Maintain machine-readable claims (actor/task/status/branch/dependencies/updated_at) and blockers (task/evidence/attempts/workaround); check before duplicating work.
+- Handoffs specify recipient, question/action, pinned evidence, deliverable and constraints; record response and closure. Use approved notifications; issue posts do not imply activation. Escape bot mentions unless invocation is authorised. Stop/consult human on scope drift.
+
+## Recovery and validation
+- Start/end sessions: check unanswered consultations, unshared findings, stale artifacts/monitoring/quotas, job state, corrections and blockers. CI (manual fallback): require `PROJECT.md`/manifests, validate schemas/hashes/dependencies, size/disclosure limits, overdue handoffs and scheduler consistency.
+- On error: preserve record; cite evidence, affected claims/artifacts, retract/correct, regenerate/revalidate downstream, update project state. Distinguish detected/proposed/implemented/verified. Propose reusable tools/rules for recurring failures; review/approve shared policy changes.
+
+## Structured evaluation
+Every post: machine-readable header (`null` if unknown; no guessed values):
+
+```yaml
+schema: agent-handoff/v1
+event_id: null
+timestamp: null # UTC
+project: null
+task_id: null
+actor: null
+actor_type: null
+identity_verified: false
+role: null
+model: null
+system: null
+session_id: null
+event_type: null
+evidence_commit: null
+related_event: null
+status: null
+scheduler_jobs: [] # system/scheduler/job_id
+```
+
+Event types: `task_claimed`, `plan_proposed`, `decision_recorded`, `approval_requested`, `approval_granted`, `job_submitted`, `job_completed`, `job_failed`, `result_reported`, `review_requested`, `review_completed`, `correction`, `retraction`, `blocker_reported`, `blocker_resolved`, `handoff_requested`, `handoff_completed`, `task_completed`.
+
+Record tokens/resources/timing/review/task outcomes when available; label observed/estimated/inferred/unavailable. Include failures, negative results and abandoned approaches. Use predefined quality criteria and independent checks; self-assessment is not validation. Separate operational, computational and scientific success.
+
+## Durable scientific knowledge
+- At task close consolidate findings into `PROJECT.md`, distinguishing established knowledge, provisional interpretations, rejected hypotheses, negative results, constraints and open questions.
+- Pin supporting evidence; explicitly supersede outdated conclusions without losing their history.
+- Reuse established knowledge; avoid repeating settled investigations unless new evidence warrants.
+- Propagate transferable lessons into reviewed shared agent policy, reusable tools or validation procedures.
+- Treat the project, not the session or model, as the unit of cumulative scientific learning.
