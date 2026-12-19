@@ -649,6 +649,13 @@ Use Seaborn by default for Python figures, with Matplotlib for lower-level
 control, and make them publication-quality. Load the `python-figures` skill
 before writing plotting code.
 
+### Video and audio editing
+
+Put a fade (video `xfade` plus audio `acrossfade`) at every edit, never a hard
+jump cut. On Setonix use the `ffmpeg/7.1` module, because `/usr/bin/ffmpeg` cannot
+handle h264. Load the `video-editing` skill before cutting, compositing,
+narrating, transcribing or re-encoding video or audio.
+
 ## Secrets and sensitive data
 
 - Never print secrets, tokens, private keys, passwords, credentials, or confidential values to terminal output.
