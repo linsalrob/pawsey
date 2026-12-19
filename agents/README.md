@@ -12,7 +12,7 @@ to find reference databases.
 | `AGENTS.claude.md` | Extra instructions for Claude Code only. |
 | `AGENTS.codex.md` | Extra instructions for Codex CLI only. |
 | `AGENTS.antigravity.md` | Extra instructions for Antigravity (`agy`) only. |
-| `skills/` | Guidance loaded only when relevant: second opinions from ChatGPT, Claude or Antigravity (`ask-*`), and topic detail moved out of `AGENTS.md` (large Setonix campaigns, structure prediction, conda environments, Rust, installing scientific software, sequence identity and HashFASTA, Python figures, pull requests). |
+| `skills/` | Guidance loaded only when relevant: second opinions from ChatGPT, Claude or Antigravity (`ask-*`), and topic detail moved out of `AGENTS.md` (large Setonix campaigns, structure prediction, conda environments, Rust, installing scientific software, sequence identity and HashFASTA, Python figures, video editing, pull requests). |
 | `build.sh` | Installs everything into your home directory. |
 
 ## Install
