@@ -1,6 +1,6 @@
 ---
 name: video-editing
-description: "Editing and compositing video on Setonix with ffmpeg: the right ffmpeg module, fades at every edit, choosing cut points from audio, background removal (RobustVideoMatting) and transcription (Whisper) on GPUs, lightboard-style composites, retiming a screen recording to narration, verifying splices, and sending results. Use before cutting, splicing, compositing, narrating, transcribing or re-encoding any video or audio."
+description: "Editing and compositing video on Setonix with ffmpeg: the right ffmpeg module, converting asciinema terminal recordings to mp4, fades at every edit, choosing cut points from audio, background removal (RobustVideoMatting) and transcription (Whisper) on GPUs, lightboard-style composites, retiming a screen recording to narration, verifying splices, and sending results. Use before cutting, splicing, compositing, narrating, transcribing or re-encoding any video or audio."
 ---
 
 # Video editing on Setonix
@@ -151,6 +151,40 @@ where the ink is sparse.
   length − F.
 - Transcribe the reel and check that no clip begins with the tail of the
   previous sentence.
+
+## Terminal recordings (asciinema `.cast`) to mp4
+
+- Render with `agg`, the official asciinema renderer, which writes an animated GIF.
+  - It is not a module. Use the static release binary
+    (`agg-x86_64-unknown-linux-musl` from the `asciinema/agg` GitHub releases).
+  - The user has pre-approved downloading this binary from the official
+    `asciinema/agg` releases. Do not ask first.
+  - Keep it in `/scratch/$PAWSEY_PROJECT/$USER/software/bin/`.
+  - v1.9.0 reads asciicast v3. In v3 the event times are intervals, not
+    absolute times.
+- Before rendering, sum the event intervals to get the length, and look at the longest gaps. agg
+  shortens any pause longer than `--idle-time-limit` (default 5 s). Set the limit above the
+  longest gap to keep real timing, or leave it to squeeze long waits.
+- Render with
+  `agg --font-size 18 --text-font-family "DejaVu Sans Mono" --idle-time-limit 10 --fps-cap 30 in.cast work/out.gif`.
+  - With no `--theme`, it uses the colour theme stored in the recording.
+  - Its preferred fonts (JetBrains Mono and others) are absent on Setonix. DejaVu Sans Mono is
+    installed.
+  - At 18 px a 172×33 terminal renders at about 1886×857.
+  - agg holds the last frame for 3 s.
+  - Ignore the `fontdb` warnings about texlive fonts.
+- Convert to mp4 at a constant 30 fps. Pad to 1920×1080 in the terminal's background colour
+  (`term.theme.bg` in the cast header):
+  `ffmpeg -i work/out.gif -vf "fps=30,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x202124,format=yuv420p" -c:v libx264 -preset slow -crf 18 -tune stillimage -movflags +faststart -an out.mp4`.
+  - About 80 s of terminal comes out at roughly 2 MB. It is light enough for the login node.
+- A straight conversion has no edits, so it gets no fades.
+- Check frames, especially the first command line.
+  - Pasted or edited commands leave redraw artefacts (e.g. `curl -curl -fsSL …`)
+    from bracketed paste, `\u001b[7m…\u001b[27m`, and cursor moves.
+  - If the user hand-edits the cast to remove one, check that the command's
+    event still ends with `\r\n`. Otherwise the next output joins the end of
+    the command line.
+  - Fix a copy in `work/` with `json.loads`/`json.dumps` per line, and leave the user's cast as it is.
 
 ## Teleprompter scripts from silent video
 
