@@ -1,0 +1,26 @@
+{
+  "allowNonWorkspaceAccess": true,
+  "permissions": {
+    "allow": [
+      "command(gh)",
+      "command(cat)",
+      "command(python3.13)",
+      "command(rm -rf /home/edwa0468/gemini/antigravity-cli/bin /home/edwa0468/gemini/antigravity-cli/brain /home/edwa0468/gemini/antigravity-cli/conversations)"
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "~/.gemini/antigravity-cli/statusline_long.sh",
+    "enabled": true
+  },
+  "toolPermission": "always-proceed",
+  "trustedWorkspaces": [
+    "/home/edwa0468",
+    "/home/edwa0468/GitHubs/pawsey",
+    "/home/edwa0468/Projects/LHASA/agy",
+    "/home/edwa0468/Projects/APR",
+    "/home/edwa0468/Projects/auto-agents/agy",
+    "/home/edwa0468/GitHubs/LHASA-2027",
+    "/home/edwa0468/Projects/Pseudomonas"
+  ]
+}
