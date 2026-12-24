@@ -29,19 +29,21 @@ fi
 
 # shellcheck source=../versions.env
 source "$HERE/versions.env"
-module load "$LLAMA_ROCM_MODULE"
 cli=$LLAMA_PREFIX/bin/llama-cli
 [[ -x $cli ]] || { echo "Missing $cli; run llm/llama.cpp/build.slurm (or set LLM_ROOT)" >&2; exit 1; }
 [[ -r $MODEL_GGUF ]] || { echo "Missing $MODEL_GGUF; run llm/fetch_model.slurm (or set LLM_ROOT)" >&2; exit 1; }
 echo "job=$SLURM_JOB_ID model=$MODEL_GGUF ctx=$LLM_CTX llama.cpp=$LLAMA_REF"
 
-# Same matched settings as serve.slurm. Threads = physical cores of the
-# allocation, computed on the compute node (as llm_threads in lib.sh does).
+# Same matched settings as serve.slurm. Load ROCm and compute physical cores
+# on the compute node (salloc re-enters this script on the login node).
 args=(--model "$MODEL_GGUF" --n-gpu-layers 999 --ctx-size "$LLM_CTX" --flash-attn on
       --batch-size 512 --ubatch-size 512 --jinja --reasoning "${LLM_REASONING:-auto}")
 [[ -n ${LLM_SYSTEM:-} ]] && args+=(--system-prompt "$LLM_SYSTEM")
 
 srun --ntasks=1 --gpus-per-task=1 --pty bash -c '
+    set -euo pipefail
+    rocm=$1 cli=$2; shift 2
+    module load "$rocm"
     tpc=$(lscpu | awk -F: "/Thread\\(s\\) per core/ {gsub(/ /, \"\", \$2); print \$2}")
-    exec "$0" --threads "${LLM_THREADS:-$(( $(nproc) / ${tpc:-1} ))}" "$@"' \
-    "$cli" "${args[@]}" "$@"
+    exec "$cli" --threads "${LLM_THREADS:-$(( $(nproc) / ${tpc:-1} ))}" "$@"' \
+    _ "$LLAMA_ROCM_MODULE" "$cli" "${args[@]}" "$@"
