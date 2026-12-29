@@ -99,9 +99,11 @@ srun --pty <LLAMA_BIN>/llama-cli \
 
 ### 2b. Or run the server and talk to it over HTTP
 ```bash
-srun <LLAMA_BIN>/llama-server -m <MODEL> -ngl 99 -c 8192 --jinja \
+# salloc keeps your shell on the login node; open a shell on the compute node first:
+srun --pty bash
+<LLAMA_BIN>/llama-server -m <MODEL> -ngl 99 -c 8192 --jinja \
      --host 127.0.0.1 --port 8080 &
-# wait for "server is listening", then in the same allocation:
+# wait for "server is listening", then on the same compute node:
 curl -s http://127.0.0.1:8080/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"messages":[{"role":"user","content":"Hello"}],"max_tokens":256}'
