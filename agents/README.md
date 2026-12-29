@@ -108,7 +108,7 @@ curl -s http://127.0.0.1:8080/v1/chat/completions \
 ```
 The server is OpenAI-compatible, and it also serves a basic web UI on that port.
 - **Thinking output:** b12807 defaults to `--reasoning-format deepseek`, so the model's thinking comes back in `reasoning_content`, separate from `content`.
-- **Browser access from your laptop:** this would need an SSH tunnel through the login node to the compute node (`ssh -L 8080:<nid>:8080 setonix`). Check that this is allowed on the site first.
+- **Browser access from your laptop:** forward to `127.0.0.1:8080` by terminating an SSH tunnel on the compute node through the login node (`ssh -N -L 8080:127.0.0.1:8080 -J USER@setonix.pawsey.org.au USER@<nid>`). Check that this is allowed on the site first.
 - **Binding:** keep the server on `127.0.0.1`, or use a socket the way the pilot does. Don't bind it to `0.0.0.0` on a shared node.
 
 
