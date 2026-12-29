@@ -1,6 +1,6 @@
 ---
 name: video-editing
-description: "Editing and compositing video on Setonix with ffmpeg: the right ffmpeg module, converting asciinema terminal recordings to mp4, fades at every edit, choosing cut points from audio, background removal (RobustVideoMatting) and transcription (Whisper) on GPUs, lightboard-style composites, retiming a screen recording to narration, verifying splices, and sending results. Use before cutting, splicing, compositing, narrating, transcribing or re-encoding any video or audio."
+description: "Editing and compositing video on Setonix with ffmpeg: the right ffmpeg module, converting asciinema terminal recordings to mp4, fades at every edit, choosing cut points from audio, background removal (RobustVideoMatting) and transcription (Whisper) on GPUs, lightboard-style composites, readable terminal screencasts beside a presenter (zoom/inset layouts), retiming a screen recording to narration, plain-text teleprompter scripts, verifying splices, and sending results. Use before cutting, splicing, compositing, narrating, transcribing or re-encoding any video or audio, or writing a teleprompter script."
 ---
 
 # Video editing on Setonix
@@ -186,12 +186,67 @@ where the ink is sparse.
     the command line.
   - Fix a copy in `work/` with `json.loads`/`json.dumps` per line, and leave the user's cast as it is.
 
+## Screencasts in a narrated composite (terminal beside the presenter)
+
+A 172-column terminal squeezed beside a full-size presenter comes out at about 13 px text,
+which is too small to read. Measure the content and give each phase its own layout instead:
+
+- **Measure first.** On frames of the mp4, find the rightmost ink in each 26 px text row
+  (18 px agg font). Plain shell commands usually use only the top few rows and less than
+  1200 px. A TUI agent (agy, Claude, Codex) uses the full width.
+- **Shell phase: zoom.** Crop the used rows (include the row where the next command,
+  e.g. `agy`, is typed) and scale about 1.55× (~28 px text). Place it in the empty band
+  above the presenter's head; the matte is transparent there. The presenter stays full size.
+- **TUI phase: native size, small presenter.** 172 columns at 18 px already fill the
+  1920 px width, so don't scale down. Shrink the presenter to an inset of about 270×480,
+  bottom-right, on top of the terminal. It only hides the status line and the ends of divider rules.
+- **Change layout with a whole-frame crossfade.** Build each layout as a complete composite
+  (canvas + terminal + presenter at that size) and `xfade` them over 0.5 s. Time it to when
+  the TUI starts drawing. The presenter dissolves from large to small.
+- **Key the terminal.** Use `colorkey` on the terminal background (`term.theme.bg`) over a canvas
+  in the board colour, so board→terminal crossfades show no rectangle.
+- **Retime from cast events.** Sum the cast intervals to get the time of each keystroke and
+  output (redact secrets when printing). Anchor these to narration words: output printed, each
+  command typed, prompt sent, the agent's final summary. Slow segments (e.g. 0.04×, holding on a line
+  while it is explained) are fine. Hold the last frame to the end.
+- Worked example: `videos/secret_keys/scripts/compose.py`. The layout settings
+  (`SHELL_CROP`, `ZOOM`, `AGY_XY`, presenter inset, `AGY_SW`) are at the top.
+
+## Handwritten-board recordings: clean-up and retiming notes
+
+- **Find pen changes and app chrome from pixels.** At 2–4 fps, measure ink in the top-left
+  colour-wheel area and in the toolbar strip (top ~7 rows at 480×270). Cut those spans.
+  Check backtracks (ink count dropping, eraser) and page clears (ink falling to ~0) on
+  timestamp-labelled contact sheets made with Pillow (no `drawtext` in the module).
+- **Hide leftover chrome with `drawbox`** in the board colour before `colorkey`: window
+  controls in the first seconds, the app's top handle, its corner button.
+- **Cap the board speed-up at about 2×.** If the speaker reads a list faster than it was
+  written, drop the in-between anchors and let the line land just after it is said.
+  Handwriting faster than that looks frantic.
+- **`xfade` needs a constant frame rate.** Add `fps=30` after every `trim`/`setpts` that
+  feeds an `xfade`, or it fails with "current rate of 1/0 is invalid".
+- **Choose takes by scoring, not by guessing.** Align each take's Whisper words to each
+  teleprompter cue (`difflib`), and compare percentage matched, mean word probability, largest gap and extra
+  words. One complete, clean take usually beats splicing partial takes, which adds visible jumps
+  in the presenter's position.
+- **When GPUs are queued, run on CPU.** Whisper large-v3 on 32 `work` cores transcribed ~9 min of
+  audio in ~12 min. RVM can matte on CPU at the output size (720×1280, `downsample_ratio`
+  0.4). Submit both and cancel the loser. A short 1-GPU job on `gpu-highmem` often backfills
+  onto a partly free node.
+
 ## Teleprompter scripts from silent video
 
 - Sample frames (e.g. every 10 s, plus a denser pass to find page changes).
 - Read the handwriting, and write cue headers `[m:ss — what appears]` followed by the spoken lines.
 - Aim for about 90 words a minute for a talk paced by handwriting, so there are pauses
   while the writing catches up.
+- Deliver **plain text** (`teleprompter.txt`): the user's teleprompter app does not render
+  markdown. Use one line per paragraph with a blank line between, and ASCII punctuation. Include the cue
+  lines only if asked; a spoken-text-only version is often wanted.
+- Put cue times on the **edited** timeline (after the planned cuts), and keep the keep-ranges
+  in a script so the later edit matches the cues.
+- Build it from the rough audio's transcript plus the board. Use the board's own wording, and fix
+  mis-hearings (e.g. "codecs" → Codex, "Yarmouth" → llama.cpp/Ollama). Flag any guess.
 
 ## Delivering
 
